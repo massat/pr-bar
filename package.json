@@ -1,0 +1,16 @@
+{
+  "name": "pr-bar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal GitHub PR monitor for the macOS menu bar (SwiftBar plugin)",
+  "scripts": {
+    "fetch": "node src/fetch.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  }
+}
