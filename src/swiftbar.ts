@@ -122,7 +122,7 @@ async function prLines(pr: PR): Promise<string[]> {
 
   return [
     `${[`${gray(`#${pr.number}`)} ${title}`, ...labels].join("  ")} | ${href} ansi=true image=${b64(avatar)}`,
-    `${[`${gray(who)} ${branchChip(`${pr.baseRef} < ${pr.headRef}`)}`, ...extras].join("  ")} | ansi=true size=11`,
+    `${[`${gray(who)} ${`${branchChip(pr.baseRef)} ${gray("<")} ${branchChip(pr.headRef)}`}`, ...extras].join("  ")} | ansi=true size=11`,
   ];
 }
 
