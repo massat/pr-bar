@@ -45,16 +45,14 @@ async function main() {
     const { viewer, prs } = await fetchPRs();
     const mine = prs.filter((p) => p.author === viewer);
     const toMe = prs.filter((p) => p.author !== viewer && p.reviewRequest.me);
-    const viaTeam = prs.filter((p) => p.author !== viewer && !p.reviewRequest.me && p.reviewRequest.teams.length);
     const conflicts = mine.filter((p) => p.mergeable === "CONFLICTING").length;
 
-    const bar = [toMe.length && `👀${toMe.length}`, viaTeam.length && `👥${viaTeam.length}`, conflicts && `💥${conflicts}`]
+    const bar = [toMe.length && `👀${toMe.length}`, conflicts && `💥${conflicts}`]
       .filter(Boolean)
       .join(" ");
     const out = [
       bar || "PR ✓",
       ...section("👀 自分宛てレビュー依頼", toMe),
-      ...section("👥 チーム経由の依頼", viaTeam),
       ...section("✍️ 自分のPR", mine),
       "---",
       "更新 | refresh=true",
