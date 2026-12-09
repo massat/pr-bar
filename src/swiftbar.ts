@@ -44,7 +44,7 @@ async function main() {
   try {
     const { viewer, prs } = await fetchPRs();
     const mine = prs.filter((p) => p.author === viewer);
-    const toMe = prs.filter((p) => p.author !== viewer && p.reviewRequest.me);
+    const toMe = prs.filter((p) => p.author !== viewer && p.reviewRequestedFromMe);
     const conflicts = mine.filter((p) => p.mergeable === "CONFLICTING").length;
 
     const bar = [toMe.length && `👀${toMe.length}`, conflicts && `💥${conflicts}`]
