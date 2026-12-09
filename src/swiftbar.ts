@@ -1,8 +1,7 @@
 // pr-bar: SwiftBar プラグイン形式で PR 一覧を出力する。
 // 実行: node src/swiftbar.ts   (通常は pr-bar.5m.sh 経由で SwiftBar から呼ばれる)
 //
-// SwiftBar は 1 行につき画像を 1 つ（テキストの左）しか置けず、テキストに枠も付けられない。
-// そこでアバターとラベルの pill は SVG で描き、image= に base64 で渡す（macOS の NSImage は SVG を読める）。
+// 作成者アイコンは丸く切り抜いた SVG にして image= に base64 で渡す（macOS の NSImage は SVG を読める）。
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +26,6 @@ const REVIEW_MARK: Record<string, string> = {
 // SwiftBar は "|" をパラメータ区切りとして扱うので本文からは除く
 const clean = (s: string) => s.replace(/\|/g, "│").replace(/\s+/g, " ").trim();
 const truncate = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
-const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 
 // ---- アバター（キャッシュ付き） ----
@@ -62,65 +60,76 @@ function avatarSvg(png: Buffer | null): string {
   );
 }
 
-// ---- ラベルの pill ----
+// ---- 文字の装飾（ansi=true） ----
+// SwiftBar は ansi=true の行で ANSI エスケープを解釈し、1 行の中で部分ごとに色や太字を変えられる。
 
-const PILL_H = 16;
-const PILL_FONT = 10.5;
-const PILL_PAD = 7;
-const PILL_GAP = 4;
+const ESC = "\x1b[";
+const RESET = `${ESC}0m`;
+const gray = (s: string) => `${ESC}90m${s}${RESET}`;
+const bold = (s: string) => `${ESC}1m${s}${RESET}`;
 
-// 文字幅の概算（SVG 側で実測できないため）。全角はおよそ 1em、半角は 0.6em。
-function textWidth(s: string): number {
-  let w = 0;
-  for (const ch of s) w += /[\u0000-ÿ]/.test(ch) ? PILL_FONT * 0.6 : PILL_FONT;
-  return w;
+/**
+ * ラベル色を文字色として読める明るさに寄せる。
+ * GitHub のラベルは背景色として選ばれているので、薄い色（黄色など）や真っ黒もある。
+ * 明度（HSL の L）を 38〜48% に収めて、ライト／ダークどちらのメニューでも読めるようにする。
+ */
+function readableRgb(hex: string): [number, number, number] {
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return [136, 136, 136];
+  let [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let l = (max + min) / 2;
+  const d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+  }
+  l = Math.min(0.48, Math.max(0.38, l));
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const [r1, g1, b1] =
+    h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return [r1, g1, b1].map((v) => Math.round((v + m) * 255)) as [number, number, number];
 }
 
-/** ラベルを GitHub 風の pill（ラベル色の枠と薄い背景）にして横に並べた SVG */
-export function labelsSvg(labels: Label[]): string | null {
-  if (!labels.length) return null;
-  let x = 0;
-  const parts: string[] = [];
-  for (const l of labels) {
-    const color = /^[0-9a-f]{6}$/i.test(l.color) ? `#${l.color}` : "#888888";
-    const w = Math.ceil(textWidth(l.name) + PILL_PAD * 2);
-    parts.push(
-      `<rect x="${x + 0.5}" y="0.5" width="${w - 1}" height="${PILL_H - 1}" rx="${(PILL_H - 1) / 2}" ` +
-        `fill="${color}" fill-opacity="0.18" stroke="${color}" stroke-width="1"/>` +
-        `<text x="${x + w / 2}" y="${PILL_H / 2 + PILL_FONT * 0.36}" font-size="${PILL_FONT}" ` +
-        `font-family="-apple-system, Helvetica Neue, sans-serif" font-weight="500" text-anchor="middle" fill="${color}">${xml(l.name)}</text>`,
-    );
-    x += w + PILL_GAP;
-  }
-  const width = Math.ceil(x - PILL_GAP);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${PILL_H}" viewBox="0 0 ${width} ${PILL_H}">${parts.join("")}</svg>`;
+function labelText(l: Label): string {
+  const [r, g, b] = readableRgb(l.color);
+  return `${ESC}38;2;${r};${g};${b}m${clean(l.name)}${RESET}`;
 }
 
 // ---- 行の組み立て ----
 
-function meta(pr: PR, viewer: string): string {
-  const parts: string[] = [pr.repo, `${pr.baseRef} <- ${pr.headRef}`];
-  const reviews = [
+function reviewersText(pr: PR, viewer: string): string {
+  return [
     ...pr.reviews.map((r) => `${REVIEW_MARK[r.state] ?? r.state}${r.reviewer}`),
     // 自分への依頼は行頭の 👀 で分かるので、ここでは他の人だけ
     ...pr.pendingReviewers.filter((r) => r !== viewer).map((r) => `⏳${r}`),
-  ];
-  if (reviews.length) parts.push(reviews.join(" "));
-  if (pr.mergeable === "CONFLICTING") parts.push("💥conflict");
-  else if (pr.mergeable === "UNKNOWN") parts.push("conflict?");
-  return clean(parts.join("  "));
+  ].join(" ");
 }
 
+// 1 PR = 2 行。どちらの行もクリックで PR を開く。
+//   1 行目: 作成者アイコン + (👀) + #番号(灰色) + タイトル(太字)
+//   2 行目: ラベル(ラベル色の文字) + リポジトリ・base <- head・レビュアー・conflict(灰色、小さめ)
 async function prLines(pr: PR, viewer: string): Promise<string[]> {
-  const mark = pr.author !== viewer && pr.reviewRequestedFromMe ? "👀 " : "";
-  const title = truncate(clean(`${mark}#${pr.number} ${pr.isDraft ? "[draft] " : ""}${pr.title}`), TITLE_MAX);
   const href = `href=${pr.url}`;
+  const mark = pr.author !== viewer && pr.reviewRequestedFromMe ? "👀 " : "";
+  const title = truncate(clean(`${pr.isDraft ? "[draft] " : ""}${pr.title}`), TITLE_MAX);
   const avatar = avatarSvg(await avatarPng(pr.author, pr.authorAvatarUrl));
-  const labels = labelsSvg(pr.labels);
-  // 1 行目: アバター + タイトル、2 行目: ラベルの pill + メタ情報
+
+  const meta = [clean(pr.repo), clean(`${pr.baseRef} <- ${pr.headRef}`)];
+  const reviewers = reviewersText(pr, viewer);
+  if (reviewers) meta.push(clean(reviewers));
+  if (pr.mergeable === "CONFLICTING") meta.push("💥conflict");
+  else if (pr.mergeable === "UNKNOWN") meta.push("conflict?");
+  const labels = pr.labels.map(labelText).join(" ");
+
   return [
-    `${title} | ${href} image=${b64(avatar)}`,
-    `${meta(pr, viewer)} | ${href} size=11 color=gray${labels ? ` image=${b64(labels)}` : ""}`,
+    `${mark}${gray(`#${pr.number}`)} ${bold(title)} | ${href} ansi=true image=${b64(avatar)}`,
+    `${labels ? `${labels}  ` : ""}${gray(meta.join("  "))} | ${href} ansi=true size=11`,
   ];
 }
 
