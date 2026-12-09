@@ -103,7 +103,7 @@ function reviewersText(pr: PR): string[] {
 // 1 PR = 3 行。どの行もクリックで PR を開く。
 //   1 行目: 作成者アイコン  #番号(灰色)  タイトル  ラベル(ラベルに近い色)
 //   2 行目: repo @作成者（灰色、小さめ）  レビュー状況(黄色)  💥
-//   3 行目: base <- head（灰色、小さめ）
+//   3 行目: base < head（灰色、小さめ）
 // 一覧で目が左端を追いやすいよう、追加情報はどちらの行も右に足す。
 async function prLines(pr: PR): Promise<string[]> {
   const href = `href=${pr.url}`;
@@ -121,7 +121,7 @@ async function prLines(pr: PR): Promise<string[]> {
   return [
     `${[`${gray(`#${pr.number}`)} ${title}`, ...labels].join("  ")} | ${href} ansi=true image=${b64(avatar)}`,
     `${[gray(who), ...extras].join("  ")} | ${href} ansi=true size=11`,
-    `${gray(clean(`${pr.baseRef} <- ${pr.headRef}`))} | ${href} ansi=true size=11`,
+    `${gray(clean(`${pr.baseRef} < ${pr.headRef}`))} | ${href} ansi=true size=11`,
   ];
 }
 
