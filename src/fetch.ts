@@ -82,7 +82,7 @@ function loadQueries(): string[] {
 
 function getToken(): string {
   // トークンはメモリ上でのみ扱い、保存も出力もしない
-  return execFileSync("gh", ["auth", "token"], { encoding: "utf8" }).trim();
+  return execFileSync("gh", ["auth", "token"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
 async function graphql(token: string, query: string, variables: Record<string, unknown>): Promise<any> {
