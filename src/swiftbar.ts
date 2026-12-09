@@ -68,7 +68,6 @@ function avatarSvg(png: Buffer | null): string {
 const ESC = "\x1b[";
 const RESET = `${ESC}0m`;
 const gray = (s: string) => `${ESC}90m${s}${RESET}`;
-const bold = (s: string) => `${ESC}1m${s}${RESET}`;
 
 /** ラベル色（"d73a4a" 形式）を、色相が近い ANSI の基本文字色コードに置き換える */
 function ansiColorCode(hex: string): number {
@@ -87,10 +86,8 @@ function ansiColorCode(hex: string): number {
   return 35; // 紫・マゼンタ
 }
 
-const LABEL_MARK = "🏷️";
-
 function labelText(l: Label): string {
-  return `${LABEL_MARK}${ESC}${ansiColorCode(l.color)}m${clean(l.name)}${RESET}`;
+  return `${ESC}${ansiColorCode(l.color)}m${clean(l.name)}${RESET}`;
 }
 
 // ---- 行の組み立て ----
@@ -103,7 +100,7 @@ function reviewersText(pr: PR): string[] {
 }
 
 // 1 PR = 2 行。どちらの行もクリックで PR を開く。
-//   1 行目: 作成者アイコン  #番号(灰色)  タイトル(太字)  🏷️ラベル(ラベルに近い色)
+//   1 行目: 作成者アイコン  #番号(灰色)  タイトル  ラベル(ラベルに近い色)
 //   2 行目: repo @作成者 base <- head（灰色、小さめ）  レビュー状況  💥
 // 一覧で目が左端を追いやすいよう、追加情報はどちらの行も右に足す。
 async function prLines(pr: PR): Promise<string[]> {
@@ -120,7 +117,7 @@ async function prLines(pr: PR): Promise<string[]> {
   if (pr.mergeable === "CONFLICTING") extras.push("💥");
 
   return [
-    `${[`${gray(`#${pr.number}`)} ${bold(title)}`, ...labels].join("  ")} | ${href} ansi=true image=${b64(avatar)}`,
+    `${[`${gray(`#${pr.number}`)} ${title}`, ...labels].join("  ")} | ${href} ansi=true image=${b64(avatar)}`,
     `${[gray(base), ...extras].join("  ")} | ${href} ansi=true size=11`,
   ];
 }
