@@ -129,7 +129,8 @@ async function prLines(pr: PR): Promise<string[]> {
 async function main() {
   try {
     const { viewer, prs } = await fetchPRs();
-    const toMe = prs.filter((p) => p.author !== viewer && p.reviewRequestedFromMe).length;
+    // 自分以外の PR はすべて「自分（または所属チーム）へのレビュー依頼」で拾われたもの
+    const toMe = prs.filter((p) => p.author !== viewer).length;
     const conflicts = prs.filter((p) => p.author === viewer && p.mergeable === "CONFLICTING").length;
     const bar = [toMe && `👀${toMe}`, conflicts && `💥${conflicts}`].filter(Boolean).join(" ");
 
