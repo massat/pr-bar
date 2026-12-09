@@ -61,44 +61,36 @@ function avatarSvg(png: Buffer | null): string {
 }
 
 // ---- 文字の装飾（ansi=true） ----
-// SwiftBar は ansi=true の行で ANSI エスケープを解釈し、1 行の中で部分ごとに色や太字を変えられる。
+// SwiftBar は ansi=true の行で ANSI エスケープを解釈し、1 行の中で部分ごとに文字色を変えられる。
+// ただし 24 ビットカラー（38;2;R;G;B）は解釈されず、数字が別々のコードとして読まれる
+// （例: 102 が「明るい緑の背景」になる）。そのため基本の 16 色だけを使う。
 
 const ESC = "\x1b[";
 const RESET = `${ESC}0m`;
 const gray = (s: string) => `${ESC}90m${s}${RESET}`;
 const bold = (s: string) => `${ESC}1m${s}${RESET}`;
 
-/**
- * ラベル色を文字色として読める明るさに寄せる。
- * GitHub のラベルは背景色として選ばれているので、薄い色（黄色など）や真っ黒もある。
- * 明度（HSL の L）を 38〜48% に収めて、ライト／ダークどちらのメニューでも読めるようにする。
- */
-function readableRgb(hex: string): [number, number, number] {
-  if (!/^[0-9a-f]{6}$/i.test(hex)) return [136, 136, 136];
-  let [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+/** ラベル色（"d73a4a" 形式）を、色相が近い ANSI の基本文字色コードに置き換える */
+function ansiColorCode(hex: string): number {
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return 90;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  let l = (max + min) / 2;
   const d = max - min;
-  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-  let h = 0;
-  if (d) {
-    if (max === r) h = ((g - b) / d) % 6;
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h *= 60;
-  }
-  l = Math.min(0.48, Math.max(0.38, l));
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - c / 2;
-  const [r1, g1, b1] =
-    h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
-  return [r1, g1, b1].map((v) => Math.round((v + m) * 255)) as [number, number, number];
+  if (d < 0.15) return 90; // 彩度が低い（白・黒・灰色系）
+  let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 360) % 360;
+  if (h < 20 || h >= 330) return 31; // 赤
+  if (h < 70) return 33; // 橙・黄
+  if (h < 160) return 32; // 緑
+  if (h < 200) return 36; // シアン
+  if (h < 260) return 34; // 青
+  return 35; // 紫・マゼンタ
 }
 
+const LABEL_MARK = "🏷️";
+
 function labelText(l: Label): string {
-  const [r, g, b] = readableRgb(l.color);
-  return `🏷️${ESC}38;2;${r};${g};${b}m${clean(l.name)}${RESET}`;
+  return `${LABEL_MARK}${ESC}${ansiColorCode(l.color)}m${clean(l.name)}${RESET}`;
 }
 
 // ---- 行の組み立て ----
@@ -111,21 +103,24 @@ function reviewersText(pr: PR): string[] {
 }
 
 // 1 PR = 2 行。どちらの行もクリックで PR を開く。
-//   1 行目: 作成者アイコン  #番号(灰色)  タイトル(太字)
-//   2 行目: repo @作成者 base <- head（灰色、小さめ）
-// 一覧で目が左端を追いやすいよう、追加情報（レビュー状況 → 💥 → 🏷️ラベル）は 2 行目の右に足す。
+//   1 行目: 作成者アイコン  #番号(灰色)  タイトル(太字)  🏷️ラベル(ラベルに近い色)
+//   2 行目: repo @作成者 base <- head（灰色、小さめ）  レビュー状況  💥
+// 一覧で目が左端を追いやすいよう、追加情報はどちらの行も右に足す。
 async function prLines(pr: PR): Promise<string[]> {
   const href = `href=${pr.url}`;
-  const title = truncate(clean(`${pr.isDraft ? "[draft] " : ""}${pr.title}`), TITLE_MAX);
+  // ラベルが切れないように、ラベルの文字数ぶんタイトルを短くする
+  const labelLen = pr.labels.reduce((n, l) => n + l.name.length + 3, 0);
+  const titleMax = Math.max(30, TITLE_MAX - labelLen);
+  const title = truncate(clean(`${pr.isDraft ? "[draft] " : ""}${pr.title}`), titleMax);
+  const labels = pr.labels.map(labelText);
   const avatar = avatarSvg(await avatarPng(pr.author, pr.authorAvatarUrl));
 
   const base = clean(`${pr.repo} @${pr.author} ${pr.baseRef} <- ${pr.headRef}`);
-  const extras = [...reviewersText(pr).map((t) => gray(clean(t)))];
+  const extras = reviewersText(pr).map((t) => gray(clean(t)));
   if (pr.mergeable === "CONFLICTING") extras.push("💥");
-  extras.push(...pr.labels.map(labelText));
 
   return [
-    `${gray(`#${pr.number}`)} ${bold(title)} | ${href} ansi=true image=${b64(avatar)}`,
+    `${[`${gray(`#${pr.number}`)} ${bold(title)}`, ...labels].join("  ")} | ${href} ansi=true image=${b64(avatar)}`,
     `${[gray(base), ...extras].join("  ")} | ${href} ansi=true size=11`,
   ];
 }
