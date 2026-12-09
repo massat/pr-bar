@@ -15,12 +15,13 @@ const AVATAR = 16; // pt
 const AVATAR_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const CACHE_DIR = join(homedir(), "Library", "Caches", "pr-bar", "avatars");
 
+// レビュー状態の印。⎇ と同じくモノクロの Unicode 記号に揃える（絵文字にならない文字を選ぶ）
 const REVIEW_MARK: Record<string, string> = {
-  APPROVED: "✅",
-  CHANGES_REQUESTED: "❌",
-  COMMENTED: "💬",
-  DISMISSED: "🚫",
-  PENDING: "⏳",
+  APPROVED: "✓",
+  CHANGES_REQUESTED: "✗",
+  COMMENTED: "✎",
+  DISMISSED: "⊘",
+  PENDING: "◌",
 };
 
 // SwiftBar は "|" をパラメータ区切りとして扱うので本文からは除く
@@ -101,7 +102,7 @@ function labelText(l: Label): string {
 function reviewersText(pr: PR): string[] {
   return [
     ...pr.reviews.map((r) => `${REVIEW_MARK[r.state] ?? r.state} @${r.reviewer}`),
-    ...pr.pendingReviewers.map((r) => `⏳ @${r}`),
+    ...pr.pendingReviewers.map((r) => `${REVIEW_MARK.PENDING} @${r}`),
   ];
 }
 
