@@ -102,7 +102,7 @@ function reviewersText(pr: PR): string[] {
   ];
 }
 
-// 1 PR = 2 行。どちらの行もクリックで PR を開く。
+// 1 PR = 2 行。クリックで PR を開くのは 1 行目だけ。
 //   1 行目: 作成者アイコン  #番号(灰色)  タイトル  ラベル(ラベルに近い色)  draft(灰色、draft のときだけ)
 //   2 行目: repo @作成者（灰色、小さめ） base < head(背景色付き)  レビュー状況(黄色)  💥
 // 一覧で目が左端を追いやすいよう、追加情報はどちらの行も右に足す。
@@ -122,7 +122,7 @@ async function prLines(pr: PR): Promise<string[]> {
 
   return [
     `${[`${gray(`#${pr.number}`)} ${title}`, ...labels].join("  ")} | ${href} ansi=true image=${b64(avatar)}`,
-    `${[`${gray(who)} ${branchChip(`${pr.baseRef} < ${pr.headRef}`)}`, ...extras].join("  ")} | ${href} ansi=true size=11`,
+    `${[`${gray(who)} ${branchChip(`${pr.baseRef} < ${pr.headRef}`)}`, ...extras].join("  ")} | ansi=true size=11`,
   ];
 }
 
