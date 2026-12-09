@@ -1,4 +1,4 @@
 # GitHub の PR 検索と同じ書式のクエリ。結果はまとめられ、重複は除かれる。
 queries:
   - is:open is:pr author:@me
-  - is:open is:pr user-review-requested:@me
+  - is:open is:pr review-requested:@me
