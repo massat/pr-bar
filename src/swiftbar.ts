@@ -101,17 +101,18 @@ function reviewersText(pr: PR): string[] {
 }
 
 // 1 PR = 3 行。どの行もクリックで PR を開く。
-//   1 行目: 作成者アイコン  #番号(灰色)  タイトル  ラベル(ラベルに近い色)
+//   1 行目: 作成者アイコン  #番号(灰色)  タイトル  ラベル(ラベルに近い色)  draft(灰色、draft のときだけ)
 //   2 行目: repo @作成者（灰色、小さめ）  レビュー状況(黄色)  💥
 //   3 行目: base < head（灰色、小さめ）
 // 一覧で目が左端を追いやすいよう、追加情報はどちらの行も右に足す。
 async function prLines(pr: PR): Promise<string[]> {
   const href = `href=${pr.url}`;
   // ラベルが切れないように、ラベルの文字数ぶんタイトルを短くする
-  const labelLen = pr.labels.reduce((n, l) => n + l.name.length + 3, 0);
+  const labelLen = pr.labels.reduce((n, l) => n + l.name.length + 3, 0) + (pr.isDraft ? 7 : 0);
   const titleMax = Math.max(30, TITLE_MAX - labelLen);
-  const title = truncate(clean(`${pr.isDraft ? "[draft] " : ""}${pr.title}`), titleMax);
+  const title = truncate(clean(pr.title), titleMax);
   const labels = pr.labels.map(labelText);
+  if (pr.isDraft) labels.push(gray("draft"));
   const avatar = avatarSvg(await avatarPng(pr.author, pr.authorAvatarUrl));
 
   const who = clean(`${pr.repo} @${pr.author}`);
