@@ -69,8 +69,8 @@ const ESC = "\x1b[";
 const RESET = `${ESC}0m`;
 const gray = (s: string) => `${ESC}90m${s}${RESET}`;
 const yellow = (s: string) => `${ESC}33m${s}${RESET}`;
-/** ブランチ部分はシアンの文字で区別する。背景色は 2 行目（リンクでない行）が薄く描かれるせいで、かえって読みにくくなった */
-const branchChip = (s: string) => `${ESC}36m${clean(s)}${RESET}`;
+/** ブランチ部分は色を付けず通常の文字色にして、灰色の repo・作成者と区別する（色付きはチカチカした） */
+const branchChip = (s: string) => clean(s);
 
 /** ラベル色（"d73a4a" 形式）を、色相が近い ANSI の基本文字色コードに置き換える */
 function ansiColorCode(hex: string): number {
