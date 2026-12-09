@@ -4,7 +4,8 @@
 // 作成者アイコンは丸く切り抜いた SVG にして image= に base64 で渡す（macOS の NSImage は SVG を読める）。
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { fetchPRs } from "./fetch.ts";
 import type { Label, PR } from "./fetch.ts";
 
@@ -14,14 +15,21 @@ const TITLE_MAX = 60;
 const AVATAR = 16; // pt
 const AVATAR_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const CACHE_DIR = join(homedir(), "Library", "Caches", "pr-bar", "avatars");
+const CONFIG_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "config.yaml");
+/** 2 行目（メタ情報）と下部の等幅フォント */
+const MONO = "font=Menlo size=11";
+/** メニューバーのアイコン（SF Symbols） */
+const BAR_SYMBOL = "arrow.triangle.pull";
+/** conflict の印。U+FE0E で絵文字ではなく文字として出す */
+const CONFLICT = "⚠\uFE0E";
 
-// レビュー状態の印。⎇ と同じくモノクロの Unicode 記号に揃える（絵文字にならない文字を選ぶ）
-const REVIEW_MARK: Record<string, string> = {
-  APPROVED: "✓",
-  CHANGES_REQUESTED: "✗",
-  COMMENTED: "✎",
-  DISMISSED: "⊘",
-  PENDING: "◌",
+// レビュー状態の印と色（ANSI の基本色コード）。⎇ と同じくモノクロの Unicode 記号に揃える
+const REVIEW_MARK: Record<string, [mark: string, color: number]> = {
+  APPROVED: ["✓", 32], // 緑
+  CHANGES_REQUESTED: ["✗", 31], // 赤
+  COMMENTED: ["✎", 90], // 灰
+  DISMISSED: ["⊘", 90], // 灰
+  PENDING: ["◌", 33], // 黄（自分を含め、まだ誰かの回答待ち）
 };
 
 // SwiftBar は "|" をパラメータ区切りとして扱うので本文からは除く
@@ -69,7 +77,7 @@ function avatarSvg(png: Buffer | null): string {
 const ESC = "\x1b[";
 const RESET = `${ESC}0m`;
 const gray = (s: string) => `${ESC}90m${s}${RESET}`;
-const yellow = (s: string) => `${ESC}33m${s}${RESET}`;
+const red = (s: string) => `${ESC}31m${s}${RESET}`;
 /**
  * ブランチ名。2 行目はリンクでないので既定の文字色だと灰色に沈んで区切りが分からない。
  * ANSI の色指定は薄くならずに残るので、彩度のない白(37)で明るさだけ上げる（色付きはチカチカした）。
@@ -99,16 +107,21 @@ function labelText(l: Label): string {
 
 // ---- 行の組み立て ----
 
+function reviewerToken(state: string, login: string): string {
+  const [mark, color] = REVIEW_MARK[state] ?? ["?", 90];
+  return `${ESC}${color}m${mark} @${clean(login)}${RESET}`;
+}
+
 function reviewersText(pr: PR): string[] {
   return [
-    ...pr.reviews.map((r) => `${REVIEW_MARK[r.state] ?? r.state} @${r.reviewer}`),
-    ...pr.pendingReviewers.map((r) => `${REVIEW_MARK.PENDING} @${r}`),
+    ...pr.reviews.map((r) => reviewerToken(r.state, r.reviewer)),
+    ...pr.pendingReviewers.map((r) => reviewerToken("PENDING", r)),
   ];
 }
 
 // 1 PR = 2 行。クリックで PR を開くのは 1 行目だけ。
 //   1 行目: 作成者アイコン  #番号(灰色)  タイトル  ラベル(ラベルに近い色)  draft(灰色、draft のときだけ)
-//   2 行目: repo @作成者（灰色、小さめ） base < head(背景色付き)  レビュー状況(黄色)  💥
+//   2 行目: repo @作成者  ⎇ base < head  レビュー状況(状態ごとの色)  ⚠︎(conflict)  ※ 等幅・小さめ
 // 一覧で目が左端を追いやすいよう、追加情報はどちらの行も右に足す。
 async function prLines(pr: PR): Promise<string[]> {
   const href = `href=${pr.url}`;
@@ -121,12 +134,25 @@ async function prLines(pr: PR): Promise<string[]> {
   const avatar = avatarSvg(await avatarPng(pr.author, pr.authorAvatarUrl));
 
   const who = clean(`${pr.repo} @${pr.author}`);
-  const extras = reviewersText(pr).map((t) => yellow(clean(t)));
-  if (pr.mergeable === "CONFLICTING") extras.push("💥");
+  const extras = reviewersText(pr);
+  if (pr.mergeable === "CONFLICTING") extras.push(red(CONFLICT));
 
   return [
     `${[`${gray(`#${pr.number}`)} ${title}`, ...labels].join("  ")} | ${href} ansi=true image=${b64(avatar)}`,
-    `${[`${gray(who)}   ${gray("⎇")} ${branchChip(pr.baseRef)} ${gray("<")} ${branchChip(pr.headRef)}`, ...extras].join("   ")} | ansi=true size=11`,
+    `${[`${gray(who)}   ${gray("⎇")} ${branchChip(pr.baseRef)} ${gray("<")} ${branchChip(pr.headRef)}`, ...extras].join("   ")} | ansi=true ${MONO}`,
+  ];
+}
+
+const hhmm = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** 下部の共通項目: 状態の 1 行、リフレッシュ、GitHub の PR 一覧、設定ファイルを開く */
+function footer(status: string): string[] {
+  return [
+    "---",
+    `${status} | ${MONO} color=gray`,
+    "↻ Refresh | refresh=true",
+    "github.com/pulls | href=https://github.com/pulls",
+    `Edit config.yaml | bash=/usr/bin/open param1=-t param2=${CONFIG_PATH} terminal=false`,
   ];
 }
 
@@ -134,21 +160,26 @@ async function main() {
   try {
     const { viewer, prs } = await fetchPRs();
     // 自分以外の PR はすべて「自分（または所属チーム）へのレビュー依頼」で拾われたもの
-    const toMe = prs.filter((p) => p.author !== viewer).length;
+    const toReview = prs.filter((p) => p.author !== viewer).length;
+    const mine = prs.length - toReview;
     const conflicts = prs.filter((p) => p.author === viewer && p.mergeable === "CONFLICTING").length;
-    const bar = [toMe && `👀${toMe}`, conflicts && `💥${conflicts}`].filter(Boolean).join(" ");
+
+    // メニューバー: PR アイコン + レビュー待ちの件数（+ 自分の PR の conflict 数）
+    const bar = `${toReview}${conflicts ? `  ${CONFLICT}${conflicts}` : ""} | sfimage=${BAR_SYMBOL}`;
+    const status = `@${viewer} · ${toReview} to review · ${mine} mine · ${hhmm()}`;
 
     const sorted = [...prs].sort((a, b) => b[SORT_KEY].localeCompare(a[SORT_KEY]));
     const items = (await Promise.all(sorted.map((pr) => prLines(pr)))).flat();
-    console.log([bar || "PR ✓", "---", ...items, "---", "更新 | refresh=true"].join("\n"));
+    console.log([bar, "---", ...items, ...footer(status)].join("\n"));
   } catch (e) {
     const msg = (e as Error).message ?? String(e);
-    let reason = "取得エラー";
-    if (/spawnSync gh ENOENT/.test(msg)) reason = "gh が見つからない";
-    else if (/gh auth|not logged|auth token/i.test(msg)) reason = "gh 未ログイン";
-    else if (/fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|network/i.test(msg)) reason = "ネットワーク";
-    else if (/HTTP 401/.test(msg)) reason = "認証エラー";
-    console.log([`⚠️ ${reason}`, "---", clean(truncate(msg, 200)), "---", "更新 | refresh=true"].join("\n"));
+    let reason = "error";
+    if (/spawnSync gh ENOENT/.test(msg)) reason = "gh not found";
+    else if (/gh auth|not logged|auth token/i.test(msg)) reason = "gh: not logged in";
+    else if (/fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|network/i.test(msg)) reason = "offline";
+    else if (/HTTP 401/.test(msg)) reason = "auth error";
+    const out = [`${CONFLICT} ${reason} | sfimage=${BAR_SYMBOL}`, "---", `${clean(truncate(msg, 200))} | ${MONO}`];
+    console.log([...out, ...footer(`failed · ${hhmm()}`)].join("\n"));
   }
 }
 
