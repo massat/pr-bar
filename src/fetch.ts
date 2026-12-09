@@ -9,20 +9,33 @@ import { parse } from "yaml";
 export type Mergeable = "CONFLICTING" | "MERGEABLE" | "UNKNOWN";
 export type ReviewState = "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | "DISMISSED" | "PENDING";
 
+export interface Label {
+  name: string;
+  /** "d73a4a" のような 6 桁の16進（# なし） */
+  color: string;
+}
+
 export interface PR {
   id: string;
+  number: number;
   title: string;
   url: string;
   repo: string;
   author: string;
+  authorAvatarUrl: string | null;
+  baseRef: string;
+  headRef: string;
+  createdAt: string;
+  updatedAt: string;
   isDraft: boolean;
   mergeable: Mergeable;
-  labels: string[];
+  labels: Label[];
   /** 自分が個人としてレビュー依頼されているか（チーム経由は含まない） */
   reviewRequestedFromMe: boolean;
   /** 自分が作者の PR のレビュー状況 */
   reviewDecision: string | null;
   reviews: { reviewer: string; state: ReviewState }[];
+  /** 未回答のレビュアー（個人のみ。チームは含めない） */
   pendingReviewers: string[];
 }
 
@@ -34,10 +47,11 @@ query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
-        id title url isDraft mergeable reviewDecision
+        id number title url isDraft mergeable reviewDecision
+        createdAt updatedAt baseRefName headRefName
         repository { nameWithOwner }
-        author { login }
-        labels(first: 20) { nodes { name } }
+        author { login avatarUrl(size: 64) }
+        labels(first: 20) { nodes { name color } }
         reviewRequests(first: 20) {
           nodes {
             requestedReviewer {
@@ -45,7 +59,6 @@ query($q: String!, $after: String) {
               ... on User { login }
               ... on Bot { login }
               ... on Mannequin { login }
-              ... on Team { combinedSlug }
             }
           }
         }
@@ -81,30 +94,31 @@ async function graphql(token: string, query: string, variables: Record<string, u
   return json.data;
 }
 
-function reviewerName(r: any): string {
-  if (!r) return "(unknown)";
-  return r.__typename === "Team" ? `@${r.combinedSlug}` : r.login;
-}
-
 function toPR(n: any, viewer: string): PR {
   const requested = (n.reviewRequests?.nodes ?? []).map((x: any) => x.requestedReviewer);
   const author = n.author?.login ?? "(ghost)";
   return {
     id: n.id,
+    number: n.number,
     title: n.title,
     url: n.url,
     repo: n.repository.nameWithOwner,
     author,
+    authorAvatarUrl: n.author?.avatarUrl ?? null,
+    baseRef: n.baseRefName,
+    headRef: n.headRefName,
+    createdAt: n.createdAt,
+    updatedAt: n.updatedAt,
     isDraft: n.isDraft,
     mergeable: n.mergeable,
-    labels: (n.labels?.nodes ?? []).map((l: any) => l.name),
+    labels: (n.labels?.nodes ?? []).map((l: any) => ({ name: l.name, color: l.color })),
     reviewRequestedFromMe: requested.some((r: any) => r?.__typename === "User" && r.login === viewer),
     reviewDecision: n.reviewDecision ?? null,
     reviews: (n.latestOpinionatedReviews?.nodes ?? []).map((r: any) => ({
       reviewer: r.author?.login ?? "(ghost)",
       state: r.state,
     })),
-    pendingReviewers: requested.map(reviewerName),
+    pendingReviewers: requested.filter((r: any) => r && r.__typename !== "Team" && r.login).map((r: any) => r.login),
   };
 }
 
@@ -127,7 +141,11 @@ export async function fetchPRs(): Promise<{ viewer: string; prs: PR[] }> {
 }
 
 function format(pr: PR, viewer: string): string {
-  const lines = [`■ ${pr.isDraft ? "[draft] " : ""}${pr.title}`, `  ${pr.repo}  by ${pr.author}`, `  ${pr.url}`];
+  const lines = [
+    `■ #${pr.number} ${pr.isDraft ? "[draft] " : ""}${pr.title}`,
+    `  ${pr.repo}  ${pr.baseRef} <- ${pr.headRef}  by ${pr.author}  (updated ${pr.updatedAt})`,
+    `  ${pr.url}`,
+  ];
   lines.push(`  レビュー依頼(自分宛て): ${pr.reviewRequestedFromMe ? "あり" : "なし"}`);
   if (pr.author === viewer) {
     const reviews = pr.reviews.map((r) => `${r.reviewer}=${r.state}`).join(", ") || "なし";
@@ -135,7 +153,7 @@ function format(pr: PR, viewer: string): string {
     lines.push(`  自分のPRのレビュー: decision=${pr.reviewDecision ?? "-"} / 回答済み: ${reviews} / 未回答: ${pending}`);
   }
   lines.push(`  conflict: ${pr.mergeable}`);
-  lines.push(`  ラベル: ${pr.labels.join(", ") || "なし"}`);
+  lines.push(`  ラベル: ${pr.labels.map((l) => l.name).join(", ") || "なし"}`);
   return lines.join("\n");
 }
 
