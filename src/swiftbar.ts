@@ -69,8 +69,11 @@ const ESC = "\x1b[";
 const RESET = `${ESC}0m`;
 const gray = (s: string) => `${ESC}90m${s}${RESET}`;
 const yellow = (s: string) => `${ESC}33m${s}${RESET}`;
-/** ブランチ部分は色を付けず通常の文字色にして、灰色の repo・作成者と区別する（色付きはチカチカした） */
-const branchChip = (s: string) => clean(s);
+/**
+ * ブランチ名。2 行目はリンクでないので既定の文字色だと灰色に沈んで区切りが分からない。
+ * ANSI の色指定は薄くならずに残るので、彩度のない白(37)で明るさだけ上げる（色付きはチカチカした）。
+ */
+const branchChip = (s: string) => `${ESC}37m${clean(s)}${RESET}`;
 
 /** ラベル色（"d73a4a" 形式）を、色相が近い ANSI の基本文字色コードに置き換える */
 function ansiColorCode(hex: string): number {
@@ -122,7 +125,7 @@ async function prLines(pr: PR): Promise<string[]> {
 
   return [
     `${[`${gray(`#${pr.number}`)} ${title}`, ...labels].join("  ")} | ${href} ansi=true image=${b64(avatar)}`,
-    `${[`${gray(who)} ${`${branchChip(pr.baseRef)} ${gray("<")} ${branchChip(pr.headRef)}`}`, ...extras].join("  ")} | ansi=true size=11`,
+    `${[`${gray(who)}   ${gray("⎇")} ${branchChip(pr.baseRef)} ${gray("<")} ${branchChip(pr.headRef)}`, ...extras].join("   ")} | ansi=true size=11`,
   ];
 }
 
