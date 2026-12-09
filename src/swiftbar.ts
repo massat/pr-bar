@@ -98,38 +98,35 @@ function readableRgb(hex: string): [number, number, number] {
 
 function labelText(l: Label): string {
   const [r, g, b] = readableRgb(l.color);
-  return `${ESC}38;2;${r};${g};${b}m${clean(l.name)}${RESET}`;
+  return `🏷️${ESC}38;2;${r};${g};${b}m${clean(l.name)}${RESET}`;
 }
 
 // ---- 行の組み立て ----
 
-function reviewersText(pr: PR, viewer: string): string {
+function reviewersText(pr: PR): string[] {
   return [
-    ...pr.reviews.map((r) => `${REVIEW_MARK[r.state] ?? r.state}${r.reviewer}`),
-    // 自分への依頼は行頭の 👀 で分かるので、ここでは他の人だけ
-    ...pr.pendingReviewers.filter((r) => r !== viewer).map((r) => `⏳${r}`),
-  ].join(" ");
+    ...pr.reviews.map((r) => `${REVIEW_MARK[r.state] ?? r.state} @${r.reviewer}`),
+    ...pr.pendingReviewers.map((r) => `⏳ @${r}`),
+  ];
 }
 
 // 1 PR = 2 行。どちらの行もクリックで PR を開く。
-//   1 行目: 作成者アイコン + (👀) + #番号(灰色) + タイトル(太字)
-//   2 行目: ラベル(ラベル色の文字) + リポジトリ・base <- head・レビュアー・conflict(灰色、小さめ)
-async function prLines(pr: PR, viewer: string): Promise<string[]> {
+//   1 行目: 作成者アイコン  #番号(灰色)  タイトル(太字)
+//   2 行目: repo @作成者 base <- head（灰色、小さめ）
+// 一覧で目が左端を追いやすいよう、追加情報（レビュー状況 → 💥 → 🏷️ラベル）は 2 行目の右に足す。
+async function prLines(pr: PR): Promise<string[]> {
   const href = `href=${pr.url}`;
-  const mark = pr.author !== viewer && pr.reviewRequestedFromMe ? "👀 " : "";
   const title = truncate(clean(`${pr.isDraft ? "[draft] " : ""}${pr.title}`), TITLE_MAX);
   const avatar = avatarSvg(await avatarPng(pr.author, pr.authorAvatarUrl));
 
-  const meta = [clean(pr.repo), clean(`${pr.baseRef} <- ${pr.headRef}`)];
-  const reviewers = reviewersText(pr, viewer);
-  if (reviewers) meta.push(clean(reviewers));
-  if (pr.mergeable === "CONFLICTING") meta.push("💥conflict");
-  else if (pr.mergeable === "UNKNOWN") meta.push("conflict?");
-  const labels = pr.labels.map(labelText).join(" ");
+  const base = clean(`${pr.repo} @${pr.author} ${pr.baseRef} <- ${pr.headRef}`);
+  const extras = [...reviewersText(pr).map((t) => gray(clean(t)))];
+  if (pr.mergeable === "CONFLICTING") extras.push("💥");
+  extras.push(...pr.labels.map(labelText));
 
   return [
-    `${mark}${gray(`#${pr.number}`)} ${bold(title)} | ${href} ansi=true image=${b64(avatar)}`,
-    `${labels ? `${labels}  ` : ""}${gray(meta.join("  "))} | ${href} ansi=true size=11`,
+    `${gray(`#${pr.number}`)} ${bold(title)} | ${href} ansi=true image=${b64(avatar)}`,
+    `${[gray(base), ...extras].join("  ")} | ${href} ansi=true size=11`,
   ];
 }
 
@@ -141,7 +138,7 @@ async function main() {
     const bar = [toMe && `👀${toMe}`, conflicts && `💥${conflicts}`].filter(Boolean).join(" ");
 
     const sorted = [...prs].sort((a, b) => b[SORT_KEY].localeCompare(a[SORT_KEY]));
-    const items = (await Promise.all(sorted.map((pr) => prLines(pr, viewer)))).flat();
+    const items = (await Promise.all(sorted.map((pr) => prLines(pr)))).flat();
     console.log([bar || "PR ✓", "---", ...items, "---", "更新 | refresh=true"].join("\n"));
   } catch (e) {
     const msg = (e as Error).message ?? String(e);
