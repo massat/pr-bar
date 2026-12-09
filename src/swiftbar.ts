@@ -69,8 +69,8 @@ const ESC = "\x1b[";
 const RESET = `${ESC}0m`;
 const gray = (s: string) => `${ESC}90m${s}${RESET}`;
 const yellow = (s: string) => `${ESC}33m${s}${RESET}`;
-/** ブランチ部分を目立たせる: 明るい灰色の背景(47) + 黒い文字(30)。2 行目はリンクでない（= 薄く描かれる）ので、明るい帯に濃い文字で読みやすさを保つ */
-const branchChip = (s: string) => `${ESC}47;30m ${clean(s)} ${RESET}`;
+/** ブランチ部分はシアンの文字で区別する。背景色は 2 行目（リンクでない行）が薄く描かれるせいで、かえって読みにくくなった */
+const branchChip = (s: string) => `${ESC}36m${clean(s)}${RESET}`;
 
 /** ラベル色（"d73a4a" 形式）を、色相が近い ANSI の基本文字色コードに置き換える */
 function ansiColorCode(hex: string): number {
