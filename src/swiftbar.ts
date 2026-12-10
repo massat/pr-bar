@@ -133,7 +133,7 @@ async function prLines(pr: PR): Promise<string[]> {
   if (pr.isDraft) labels.push(gray("draft"));
   const avatar = avatarSvg(await avatarPng(pr.author, pr.authorAvatarUrl));
 
-  const who = clean(`${pr.repo} @${pr.author}`);
+  const who = `${clean(pr.repo)}   @${clean(pr.author)}`; // 区切りはどこも空白 3 つで揃える
   const extras = reviewersText(pr);
   if (pr.mergeable === "CONFLICTING") extras.push(red(CONFLICT));
 
