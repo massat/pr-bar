@@ -11,7 +11,9 @@ import type { Label, PR } from "./fetch.ts";
 /** 並び順に使う日時。"createdAt" にすると作成日の新しい順になる */
 const SORT_KEY: "updatedAt" | "createdAt" = "updatedAt";
 const TITLE_MAX = 60;
-const AVATAR = 16; // pt
+const AVATAR = 18; // pt
+/** 1 行目（タイトル）の文字サイズ。メニューの既定は 14 */
+const TITLE_SIZE = 15;
 const AVATAR_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const CACHE_DIR = join(homedir(), "Library", "Caches", "pr-bar", "avatars");
 /** 2 行目（メタ情報）と下部の等幅フォント */
@@ -136,7 +138,7 @@ async function prLines(pr: PR): Promise<string[]> {
   if (pr.mergeable === "CONFLICTING") extras.push(red(CONFLICT));
 
   return [
-    `${[`${gray(`#${pr.number}`)} ${title}`, ...labels].join("  ")} | ${href} ansi=true image=${b64(avatar)}`,
+    `${[`${gray(`#${pr.number}`)} ${title}`, ...labels].join("  ")} | ${href} ansi=true size=${TITLE_SIZE} image=${b64(avatar)}`,
     `${[`${gray(who)}   ${gray("⎇")} ${branchChip(pr.baseRef)} ${gray("<")} ${branchChip(pr.headRef)}`, ...extras].join("   ")} | ansi=true ${MONO}`,
   ];
 }
