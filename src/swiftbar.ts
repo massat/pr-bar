@@ -4,9 +4,8 @@
 // 作成者アイコンは丸く切り抜いた SVG にして image= に base64 で渡す（macOS の NSImage は SVG を読める）。
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { fetchPRs } from "./fetch.ts";
+import { join } from "node:path";
+import { ensureUserConfig, fetchPRs } from "./fetch.ts";
 import type { Label, PR } from "./fetch.ts";
 
 /** 並び順に使う日時。"createdAt" にすると作成日の新しい順になる */
@@ -15,7 +14,6 @@ const TITLE_MAX = 60;
 const AVATAR = 16; // pt
 const AVATAR_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const CACHE_DIR = join(homedir(), "Library", "Caches", "pr-bar", "avatars");
-const CONFIG_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "config.yaml");
 /** 2 行目（メタ情報）と下部の等幅フォント */
 const MONO = "font=Menlo size=11";
 /** メニューバーのアイコン（SF Symbols） */
@@ -152,21 +150,24 @@ function footer(status: string): string[] {
     `${status} | ${MONO} color=gray`,
     "↻ Refresh | refresh=true",
     "github.com/pulls | href=https://github.com/pulls",
-    `Edit config.yaml | bash=/usr/bin/open param1=-t param2=${CONFIG_PATH} terminal=false`,
+    `Edit config | bash=/usr/bin/open param1=-t param2=${ensureUserConfig()} terminal=false`,
   ];
 }
 
 async function main() {
   try {
     const { viewer, prs } = await fetchPRs();
-    // 自分以外の PR はすべて「自分（または所属チーム）へのレビュー依頼」で拾われたもの
-    const toReview = prs.filter((p) => p.author !== viewer).length;
-    const mine = prs.length - toReview;
+    // レビュー待ち = review-requested:@me（自分か所属チームへの依頼）のクエリで拾われた、他人の PR。
+    // リポジトリ全体を出すクエリがあっても、件数はふくらまない
+    const toReview = prs.filter(
+      (p) => p.author !== viewer && p.matchedQueries.some((q) => /\breview-requested:@me\b/.test(q)),
+    ).length;
+    const mine = prs.filter((p) => p.author === viewer).length;
     const conflicts = prs.filter((p) => p.author === viewer && p.mergeable === "CONFLICTING").length;
 
     // メニューバー: PR アイコン + レビュー待ちの件数（+ 自分の PR の conflict 数）
     const bar = `${toReview}${conflicts ? `  ${CONFLICT}${conflicts}` : ""} | sfimage=${BAR_SYMBOL}`;
-    const status = `@${viewer} · ${toReview} to review · ${mine} mine · ${hhmm()}`;
+    const status = `@${viewer} · ${toReview} to review · ${mine} mine · ${prs.length} open · ${hhmm()}`;
 
     const sorted = [...prs].sort((a, b) => b[SORT_KEY].localeCompare(a[SORT_KEY]));
     const items = (await Promise.all(sorted.map((pr) => prLines(pr)))).flat();

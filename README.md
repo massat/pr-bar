@@ -31,12 +31,17 @@ The `5m` in the file name is the refresh interval. Rename the link (e.g. `pr-bar
 
 ## Config
 
-`config.yaml` takes plain [GitHub search queries](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests). Results are merged and de-duplicated, newest update first.
+Queries are plain [GitHub search queries](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests). Results are merged and de-duplicated, newest update first.
+
+pr-bar reads `~/.config/pr-bar/config.yaml`, falling back to `config.example.yaml` in the repo. "Edit config" in the menu creates the former from the example and opens it, so private repo names never land in this repo.
 
 ```yaml
 queries:
   - is:open is:pr author:@me
   - is:open is:pr review-requested:@me
+  - is:open is:pr repo:you/your-repo   # every open PR in a repo
 ```
+
+The menu bar count is PRs by others that matched a `review-requested:@me` query, so watching a whole repo doesn't inflate it.
 
 The token comes from `gh auth token` at run time and is never written anywhere. Avatars are cached in `~/Library/Caches/pr-bar`.

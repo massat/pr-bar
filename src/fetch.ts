@@ -1,7 +1,8 @@
 // pr-bar: GitHub から PR 情報を取得する。
 // 実行: node src/fetch.ts   (Node 22.18+ の型ストリップでそのまま動く)
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parse } from "yaml";
@@ -37,9 +38,25 @@ export interface PR {
   reviews: { reviewer: string; state: ReviewState }[];
   /** 未回答のレビュアー（個人のみ。チームは含めない） */
   pendingReviewers: string[];
+  /** この PR を拾った config のクエリ（複数のクエリに当たることがある） */
+  matchedQueries: string[];
 }
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** 自分用の設定（リポジトリの外。業務のリポジトリ名などを書いても公開されない） */
+export const USER_CONFIG = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "pr-bar", "config.yaml");
+/** リポジトリに入っている見本。自分用の設定が無いときはこれを使う */
+export const EXAMPLE_CONFIG = join(ROOT, "config.example.yaml");
+
+/** 自分用の設定が無ければ見本をコピーして作り、そのパスを返す */
+export function ensureUserConfig(): string {
+  if (!existsSync(USER_CONFIG)) {
+    mkdirSync(dirname(USER_CONFIG), { recursive: true });
+    copyFileSync(EXAMPLE_CONFIG, USER_CONFIG);
+  }
+  return USER_CONFIG;
+}
 
 const PR_QUERY = `
 query($q: String!, $after: String) {
@@ -71,9 +88,10 @@ query($q: String!, $after: String) {
 }`;
 
 function loadQueries(): string[] {
-  const cfg = parse(readFileSync(join(ROOT, "config.yaml"), "utf8")) ?? {};
+  const file = existsSync(USER_CONFIG) ? USER_CONFIG : EXAMPLE_CONFIG;
+  const cfg = parse(readFileSync(file, "utf8")) ?? {};
   const qs = cfg.queries;
-  if (!Array.isArray(qs) || qs.length === 0) throw new Error("config.yaml: queries が空です");
+  if (!Array.isArray(qs) || qs.length === 0) throw new Error(`${file}: queries is empty`);
   return qs.map(String);
 }
 
@@ -119,6 +137,7 @@ function toPR(n: any, viewer: string): PR {
       state: r.state,
     })),
     pendingReviewers: requested.filter((r: any) => r && r.__typename !== "Team" && r.login).map((r: any) => r.login),
+    matchedQueries: [],
   };
 }
 
@@ -132,7 +151,9 @@ export async function fetchPRs(): Promise<{ viewer: string; prs: PR[] }> {
     do {
       const data: any = await graphql(token, PR_QUERY, { q, after });
       for (const n of data.search.nodes) {
-        if (n?.id && !byId.has(n.id)) byId.set(n.id, toPR(n, viewer));
+        if (!n?.id) continue;
+        if (!byId.has(n.id)) byId.set(n.id, toPR(n, viewer));
+        byId.get(n.id)!.matchedQueries.push(q);
       }
       after = data.search.pageInfo.hasNextPage ? data.search.pageInfo.endCursor : null;
     } while (after);
