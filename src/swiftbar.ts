@@ -132,7 +132,7 @@ async function prItem(pr: PR): Promise<string> {
   const avatar = avatarSvg(await avatarPng(pr.author, pr.authorAvatarUrl));
 
   const state: string[] = [];
-  if (pr.isDraft) state.push(gray("draft"));
+  if (pr.isDraft) state.push(gray("◇ draft"));
   if (pr.mergeable === "CONFLICTING") state.push(red(`${CONFLICT} conflict`));
   const labels = pr.labels.map(labelText);
   const reviews = reviewersText(pr);
