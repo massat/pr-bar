@@ -10,10 +10,10 @@ import type { Label, PR } from "./fetch.ts";
 
 /** 並び順に使う日時。"createdAt" にすると作成日の新しい順になる */
 const SORT_KEY: "updatedAt" | "createdAt" = "updatedAt";
-const TITLE_MAX = 60;
+const TITLE_MAX = 70;
 const AVATAR = 18; // pt
-/** 1 行目（タイトル）の文字サイズ。メニューの既定は 14 */
-const TITLE_SIZE = 15;
+/** PR 項目の文字サイズ。1 項目の中では行ごとにサイズを変えられない（メニューの既定は 14） */
+const TITLE_SIZE = 13;
 const AVATAR_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const CACHE_DIR = join(homedir(), "Library", "Caches", "pr-bar", "avatars");
 /** 2 行目（メタ情報）と下部の等幅フォント */
@@ -119,28 +119,41 @@ function reviewersText(pr: PR): string[] {
   ];
 }
 
-// 1 PR = 2 行。クリックで PR を開くのは 1 行目だけ。
-//   1 行目: 作成者アイコン  #番号(灰色)  タイトル  ラベル(ラベルに近い色)  draft(灰色、draft のときだけ)
-//   2 行目: repo @作成者  ⎇ base < head  レビュー状況(状態ごとの色)  ⚠︎(conflict)  ※ 等幅・小さめ
-// 一覧で目が左端を追いやすいよう、追加情報はどちらの行も右に足す。
-async function prLines(pr: PR): Promise<string[]> {
-  const href = `href=${pr.url}`;
-  // ラベルが切れないように、ラベルの文字数ぶんタイトルを短くする
-  const labelLen = pr.labels.reduce((n, l) => n + l.name.length + 3, 0) + (pr.isDraft ? 7 : 0);
-  const titleMax = Math.max(30, TITLE_MAX - labelLen);
-  const title = truncate(clean(pr.title), titleMax);
-  const labels = pr.labels.map(labelText);
-  if (pr.isDraft) labels.push(gray("draft"));
+// 1 PR = 1 メニュー項目。タイトル行の中で "\\n" を使うと SwiftBar が複数行の 1 項目として描くので、
+// マウスオーバーのハイライトも PR ごとにまとまる（trailer と同じ見え方）。
+//   1 行目: 作成者アイコン  #番号(灰色)  タイトル
+//   2 行目: ラベル  draft  レビュー状況  ⚠︎(conflict)        ※ どれもなければ行ごと省く
+//   3 行目: repo   base ← head   @作成者                      ※ 灰色
+//   4 行目: Updated 3h ago                                    ※ 灰色
+// 1 行に詰め込まず、情報の種類ごとに行を分ける。
+async function prItem(pr: PR): Promise<string> {
+  const title = truncate(clean(pr.title), TITLE_MAX);
   const avatar = avatarSvg(await avatarPng(pr.author, pr.authorAvatarUrl));
 
-  const who = `${clean(pr.repo)}   @${clean(pr.author)}`; // 区切りはどこも空白 3 つで揃える
-  const extras = reviewersText(pr);
-  if (pr.mergeable === "CONFLICTING") extras.push(red(CONFLICT));
+  const status = [...pr.labels.map(labelText)];
+  if (pr.isDraft) status.push(gray("draft"));
+  status.push(...reviewersText(pr));
+  if (pr.mergeable === "CONFLICTING") status.push(red(`${CONFLICT} conflict`));
 
-  return [
-    `${[`${gray(`#${pr.number}`)} ${title}`, ...labels].join("  ")} | ${href} ansi=true size=${TITLE_SIZE} image=${b64(avatar)}`,
-    `${[`${gray(who)}   ${gray("⎇")} ${branchChip(pr.baseRef)} ${gray("<")} ${branchChip(pr.headRef)}`, ...extras].join("   ")} | ansi=true ${MONO}`,
+  const lines = [
+    `${gray(`#${pr.number}`)} ${title}`,
+    ...(status.length ? [status.join("   ")] : []),
+    gray(`${clean(pr.repo)}   ${clean(pr.baseRef)} ← ${clean(pr.headRef)}   @${clean(pr.author)}`),
+    gray(`Updated ${ago(pr.updatedAt)}`),
   ];
+  return `${lines.join("\\n")} | href=${pr.url} ansi=true size=${TITLE_SIZE} image=${b64(avatar)}`;
+}
+
+/** "3h ago" のような相対時刻 */
+function ago(iso: string): string {
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (min < 1) return "just now";
+  if (min < 60) return `${min}m ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.round(h / 24);
+  if (d < 30) return `${d}d ago`;
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 const hhmm = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -172,7 +185,7 @@ async function main() {
     const status = `@${viewer} · ${toReview} to review · ${mine} mine · ${prs.length} open · ${hhmm()}`;
 
     const sorted = [...prs].sort((a, b) => b[SORT_KEY].localeCompare(a[SORT_KEY]));
-    const items = (await Promise.all(sorted.map((pr) => prLines(pr)))).flat();
+    const items = await Promise.all(sorted.map((pr) => prItem(pr)));
     console.log([bar, "---", ...items, ...footer(status)].join("\n"));
   } catch (e) {
     const msg = (e as Error).message ?? String(e);
