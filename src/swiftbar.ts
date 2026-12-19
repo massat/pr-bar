@@ -148,11 +148,10 @@ async function prItem(pr: PR): Promise<string> {
 }
 
 /**
- * PR と PR の間の余白。中身のない項目は高さが通常の 1 行ぶんになるので、
- * 幅ゼロの空白（U+200B。SwiftBar の空白除去で消えない）を小さい文字で置いて低く抑える。
- * クリック先がない項目は無効扱いになり、マウスオーバーでもハイライトされない。
+ * PR と PR の間の区切り。中身のない項目を挟むと、文字を小さくしても macOS が通常の 1 行ぶんの高さを取って
+ * 間が空きすぎたので、高さが半分ほどの区切り線（"---"）にする。
  */
-const SPACER = "\u200B | size=4";
+const SPACER = "---";
 
 /** "3h ago" のような相対時刻 */
 function ago(iso: string): string {
