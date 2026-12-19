@@ -121,28 +121,38 @@ function reviewersText(pr: PR): string[] {
 
 // 1 PR = 1 メニュー項目。タイトル行の中で "\\n" を使うと SwiftBar が複数行の 1 項目として描くので、
 // マウスオーバーのハイライトも PR ごとにまとまる（trailer と同じ見え方）。
-//   1 行目: 作成者アイコン  #番号(灰色)  タイトル
-//   2 行目: ラベル  draft  レビュー状況  ⚠︎(conflict)        ※ どれもなければ行ごと省く
-//   3 行目: repo   @作成者   ⎇ base < head                ※ ブランチ名だけ白で浮かせる
-//   4 行目: Updated 3h ago                                    ※ 灰色
+//   1 行目: 作成者アイコン  #番号(灰色)  タイトル  draft  ⚠︎ conflict   ※ PR そのものの状態はタイトルの後ろ
+//   2 行目: repo   ⎇ base < head   @作成者                ※ ブランチ名だけ白で浮かせる
+//   3 行目: ラベル                                         ※ なければ行ごと省く
+//   4 行目: レビュー状況                                   ※ なければ行ごと省く
+//   5 行目: Updated 3h ago                                 ※ 灰色
 // 1 行に詰め込まず、情報の種類ごとに行を分ける。
 async function prItem(pr: PR): Promise<string> {
   const title = truncate(clean(pr.title), TITLE_MAX);
   const avatar = avatarSvg(await avatarPng(pr.author, pr.authorAvatarUrl));
 
-  const status = [...pr.labels.map(labelText)];
-  if (pr.isDraft) status.push(gray("draft"));
-  status.push(...reviewersText(pr));
-  if (pr.mergeable === "CONFLICTING") status.push(red(`${CONFLICT} conflict`));
+  const state: string[] = [];
+  if (pr.isDraft) state.push(gray("draft"));
+  if (pr.mergeable === "CONFLICTING") state.push(red(`${CONFLICT} conflict`));
+  const labels = pr.labels.map(labelText);
+  const reviews = reviewersText(pr);
 
   const lines = [
-    `${gray(`#${pr.number}`)} ${title}`,
-    ...(status.length ? [status.join("   ")] : []),
-    `${gray(`${clean(pr.repo)}   @${clean(pr.author)}`)}   ${gray("⎇")} ${branchChip(pr.baseRef)} ${gray("<")} ${branchChip(pr.headRef)}`,
+    [`${gray(`#${pr.number}`)} ${title}`, ...state].join("  "),
+    `${gray(clean(pr.repo))}   ${gray("⎇")} ${branchChip(pr.baseRef)} ${gray("<")} ${branchChip(pr.headRef)}   ${gray(`@${clean(pr.author)}`)}`,
+    ...(labels.length ? [labels.join("   ")] : []),
+    ...(reviews.length ? [reviews.join("   ")] : []),
     gray(`Updated ${ago(pr.updatedAt)}`),
   ];
   return `${lines.join("\\n")} | href=${pr.url} ansi=true size=${TITLE_SIZE} image=${b64(avatar)}`;
 }
+
+/**
+ * PR と PR の間の余白。中身のない項目は高さが通常の 1 行ぶんになるので、
+ * 幅ゼロの空白（U+200B。SwiftBar の空白除去で消えない）を小さい文字で置いて低く抑える。
+ * クリック先がない項目は無効扱いになり、マウスオーバーでもハイライトされない。
+ */
+const SPACER = "\u200B | size=4";
 
 /** "3h ago" のような相対時刻 */
 function ago(iso: string): string {
@@ -185,7 +195,7 @@ async function main() {
     const status = `@${viewer} · ${toReview} to review · ${mine} mine · ${prs.length} open · ${hhmm()}`;
 
     const sorted = [...prs].sort((a, b) => b[SORT_KEY].localeCompare(a[SORT_KEY]));
-    const items = await Promise.all(sorted.map((pr) => prItem(pr)));
+    const items = (await Promise.all(sorted.map((pr) => prItem(pr)))).flatMap((item, i) => (i ? [SPACER, item] : [item]));
     console.log([bar, "---", ...items, ...footer(status)].join("\n"));
   } catch (e) {
     const msg = (e as Error).message ?? String(e);
