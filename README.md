@@ -17,7 +17,7 @@ A tiny GitHub PR monitor for the macOS menu bar. One [SwiftBar](https://github.c
 
 - [SwiftBar](https://github.com/swiftbar/SwiftBar)
 - [gh](https://cli.github.com/), logged in (`read:org` scope for team review requests)
-- Node.js 22.18+ (runs `.ts` directly)
+- Node.js 22.18+ (runs `.ts` directly). `.node-version` pins Node 26 for nodenv users
 
 ## Install
 

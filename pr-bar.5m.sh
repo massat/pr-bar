@@ -28,4 +28,6 @@ if ! command -v node >/dev/null 2>&1; then
   echo "node をインストールするか、PATH を確認してください"
   exit 0
 fi
-exec node "$REPO/src/swiftbar.ts" 2>/dev/null
+# nodenv はカレントディレクトリの .node-version を見るので、リポジトリに移ってから起動する
+cd "$REPO" || exit 0
+exec node src/swiftbar.ts 2>/dev/null
