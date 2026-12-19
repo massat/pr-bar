@@ -123,7 +123,7 @@ function reviewersText(pr: PR): string[] {
 // マウスオーバーのハイライトも PR ごとにまとまる（trailer と同じ見え方）。
 //   1 行目: 作成者アイコン  #番号(灰色)  タイトル
 //   2 行目: ラベル  draft  レビュー状況  ⚠︎(conflict)        ※ どれもなければ行ごと省く
-//   3 行目: repo   base ← head   @作成者                      ※ 灰色
+//   3 行目: repo   @作成者   ⎇ base < head                ※ ブランチ名だけ白で浮かせる
 //   4 行目: Updated 3h ago                                    ※ 灰色
 // 1 行に詰め込まず、情報の種類ごとに行を分ける。
 async function prItem(pr: PR): Promise<string> {
@@ -138,7 +138,7 @@ async function prItem(pr: PR): Promise<string> {
   const lines = [
     `${gray(`#${pr.number}`)} ${title}`,
     ...(status.length ? [status.join("   ")] : []),
-    gray(`${clean(pr.repo)}   ${clean(pr.baseRef)} ← ${clean(pr.headRef)}   @${clean(pr.author)}`),
+    `${gray(`${clean(pr.repo)}   @${clean(pr.author)}`)}   ${gray("⎇")} ${branchChip(pr.baseRef)} ${gray("<")} ${branchChip(pr.headRef)}`,
     gray(`Updated ${ago(pr.updatedAt)}`),
   ];
   return `${lines.join("\\n")} | href=${pr.url} ansi=true size=${TITLE_SIZE} image=${b64(avatar)}`;
